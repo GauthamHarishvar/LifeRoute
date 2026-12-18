@@ -32,7 +32,7 @@ export function EmergencyMap({
 
     const map = L.map(containerRef.current, {
       center: [crashLat, crashLng],
-      zoom: 11,
+      zoom: 10,
       zoomControl: true,
       attributionControl: false,
     });

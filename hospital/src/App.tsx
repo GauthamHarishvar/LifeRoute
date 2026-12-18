@@ -37,7 +37,7 @@ export function App() {
   });
 
   // Login form state
-  const [selectedCode, setSelectedCode] = useState<string>('KMC-T1');
+  const [selectedCode, setSelectedCode] = useState<string>('CMCH');
   const [passcode, setPasscode] = useState<string>('1234');
   const [loginError, setLoginError] = useState<string>('');
 

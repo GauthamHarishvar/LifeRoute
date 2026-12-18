@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { INITIAL_DEMO_INCIDENTS } from './data';
 import type { Incident, IncidentStatus } from './types';
 
-const STORAGE_KEY = 'liferoute_incidents_v2';
+const STORAGE_KEY = 'liferoute_incidents_v3';
 const CHANNEL_NAME = 'liferoute_realtime_sync';
 
 let supabase: SupabaseClient | null = null;
