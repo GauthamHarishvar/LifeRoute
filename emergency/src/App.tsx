@@ -4,24 +4,53 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  Loader2,
   MapPin,
   Navigation,
   Phone,
   RotateCcw,
 } from 'lucide-react';
-import { INCIDENT_TYPES, QUICK_LOCATIONS } from '../../shared/data';
+import { INCIDENT_TYPES, QUICK_LOCATIONS, type QuickLocationPreset } from '../../shared/data';
 import {
   isRealtimeConfigured,
   publishIncident,
   subscribeToIncidents,
 } from '../../shared/realtimeStore';
-import { buildIncident, previewMatch } from '../../shared/routing';
+import { buildIncident, rankHospitals } from '../../shared/routing';
 import type { Incident, IncidentTypeId, Severity } from '../../shared/types';
+import { EmergencyMap } from './components/EmergencyMap';
+
+async function reverseGeocode(lat: number, lng: number): Promise<string> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) throw new Error('Geocode failed');
+    const data = (await res.json()) as { display_name?: string };
+    if (data.display_name) {
+      return data.display_name.split(',').slice(0, 3).join(',').trim();
+    }
+  } catch {
+    // Fallback to clean coordinates
+  }
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+}
 
 export function App() {
   const [typeId, setTypeId] = useState<IncidentTypeId>('head_trauma');
   const [severity, setSeverity] = useState<Severity>('Critical');
-  const [location, setLocation] = useState<string>(QUICK_LOCATIONS[0]);
+  const [location, setLocation] = useState<string>(QUICK_LOCATIONS[0].label);
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>({
+    lat: QUICK_LOCATIONS[0].lat,
+    lng: QUICK_LOCATIONS[0].lng,
+  });
+  const [selectedHospitalId, setSelectedHospitalId] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<string>('');
   const [contact, setContact] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
@@ -39,26 +68,72 @@ export function App() {
     return unsub;
   }, [sentIncident?.id]);
 
-  const livePreview = useMemo(
-    () => previewMatch(typeId, location || 'NH-48 Km 42'),
-    [typeId, location]
+  // Dynamically rank all hospitals from current pin coordinates + injury type
+  const rankedHospitals = useMemo(
+    () => rankHospitals(typeId, coords.lat, coords.lng),
+    [typeId, coords.lat, coords.lng]
   );
+
+  // Auto-pick #1 recommended hospital unless user manually tapped a different one
+  const activeHospital = useMemo(() => {
+    if (selectedHospitalId) {
+      const found = rankedHospitals.find((r) => r.hospital.id === selectedHospitalId);
+      if (found) return found;
+    }
+    return rankedHospitals[0];
+  }, [rankedHospitals, selectedHospitalId]);
 
   const handleSelectType = (id: IncidentTypeId) => {
     setTypeId(id);
+    setSelectedHospitalId(null); // Re-evaluate best hospital for new injury type
     const meta = INCIDENT_TYPES.find((t) => t.id === id);
     if (meta) setSeverity(meta.defaultSeverity);
   };
 
-  const handleGps = () => {
-    setLocation('NH-48 Km 42.6, Sriperumbudur');
+  const handlePickPreset = (preset: QuickLocationPreset) => {
+    setLocation(preset.label);
+    setCoords({ lat: preset.lat, lng: preset.lng });
+    setGpsStatus('');
     setError('');
+  };
+
+  const handleMapPick = async (lat: number, lng: number) => {
+    setCoords({ lat, lng });
+    setError('');
+    setGpsStatus('Pin updated');
+    const name = await reverseGeocode(lat, lng);
+    setLocation(name);
+  };
+
+  const handleDetectGps = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('GPS unavailable on this browser');
+      return;
+    }
+    setLocating(true);
+    setGpsStatus('');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setCoords({ lat: latitude, lng: longitude });
+        const name = await reverseGeocode(latitude, longitude);
+        setLocation(name);
+        setGpsStatus('GPS detected');
+        setLocating(false);
+        setError('');
+      },
+      () => {
+        setLocating(false);
+        setGpsStatus('Location permission denied — tap map instead');
+      },
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!location.trim()) {
-      setError('Enter or tap a location.');
+      setError('Enter or pick a location on the map.');
       return;
     }
     setError('');
@@ -67,6 +142,9 @@ export function App() {
       typeId,
       severity,
       location,
+      lat: coords.lat,
+      lng: coords.lng,
+      selectedHospitalId: activeHospital.hospital.id,
       reporterContact: contact,
     });
     await publishIncident(inc);
@@ -78,7 +156,7 @@ export function App() {
     <div className="min-h-screen bg-[#FAF8F4] pb-12 text-[#1A1D1B]">
       {/* Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-[#E4DFD5] bg-[#FAF8F4]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#133C2E] text-white shadow-xs">
               <Activity className="h-5 w-5" />
@@ -106,7 +184,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl px-4 pt-5">
+      <main className="mx-auto max-w-2xl px-4 pt-5">
         {sentIncident ? (
           /* Confirmation View */
           <div className="space-y-4 rounded-2xl border border-[#E4DFD5] bg-white p-5 shadow-xs">
@@ -134,7 +212,6 @@ export function App() {
               </div>
             </div>
 
-            {/* Prep Checklist */}
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#6E7772]">
                 Hospital Preparing
@@ -162,7 +239,7 @@ export function App() {
             </button>
           </div>
         ) : (
-          /* Fast 1-Screen Emergency Form */
+          /* Fast 1-Screen Emergency Form with Interactive Map & Dynamic Hospital Picker */
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="space-y-5 rounded-2xl border border-[#E4DFD5] bg-white p-4 shadow-xs sm:p-6">
               {/* 1. Injury Type */}
@@ -204,24 +281,39 @@ export function App() {
                 </div>
               </div>
 
-              {/* 2. Location */}
+              {/* 2. Interactive Map + GPS Location */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="loc"
                     className="text-xs font-bold uppercase tracking-wider text-[#6E7772]"
                   >
-                    2. Location
+                    2. Crash Location &amp; Nearby Hospitals
                   </label>
                   <button
                     type="button"
-                    onClick={handleGps}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#EAF2EE] px-2.5 py-1 text-xs font-bold text-[#133C2E]"
+                    onClick={handleDetectGps}
+                    disabled={locating}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#EAF2EE] px-3 py-1.5 text-xs font-bold text-[#133C2E] hover:bg-[#DCE9E2] disabled:opacity-60"
                   >
-                    <Navigation className="h-3 w-3" />
-                    Use GPS
+                    {locating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Navigation className="h-3.5 w-3.5" />
+                    )}
+                    {locating ? 'Detecting...' : 'Detect My GPS'}
                   </button>
                 </div>
+
+                {/* Live Interactive Map */}
+                <EmergencyMap
+                  crashLat={coords.lat}
+                  crashLng={coords.lng}
+                  rankedHospitals={rankedHospitals}
+                  selectedHospitalId={activeHospital.hospital.id}
+                  onPickLocation={handleMapPick}
+                  onSelectHospital={(id) => setSelectedHospitalId(id)}
+                />
 
                 <div className="relative">
                   <MapPin className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#6E7772]" />
@@ -234,33 +326,81 @@ export function App() {
                       if (error) setError('');
                     }}
                     placeholder="Highway / Km / Landmark"
-                    className="min-h-[48px] w-full rounded-xl border border-[#D4CFC4] bg-[#FAF8F4] pr-3 pl-10 text-sm text-[#1A1D1B] focus:border-[#133C2E] focus:bg-white focus:outline-none"
+                    className="min-h-[46px] w-full rounded-xl border border-[#D4CFC4] bg-[#FAF8F4] pr-3 pl-10 text-sm text-[#1A1D1B] focus:border-[#133C2E] focus:bg-white focus:outline-none"
                   />
                 </div>
+                {gpsStatus && <p className="text-[11px] font-medium text-[#133C2E]">{gpsStatus}</p>}
                 {error && <p className="text-xs font-semibold text-[#C83228]">{error}</p>}
 
                 <div className="flex flex-wrap gap-1.5">
-                  {QUICK_LOCATIONS.map((loc) => (
+                  {QUICK_LOCATIONS.map((preset) => (
                     <button
-                      key={loc}
+                      key={preset.label}
                       type="button"
-                      onClick={() => {
-                        setLocation(loc);
-                        setError('');
-                      }}
+                      onClick={() => handlePickPreset(preset)}
                       className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                        location === loc
+                        location === preset.label
                           ? 'border-[#133C2E] bg-[#EAF2EE] text-[#133C2E]'
                           : 'border-[#E4DFD5] bg-[#FAF8F4] text-[#4B544F]'
                       }`}
                     >
-                      {loc}
+                      {preset.label}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* 3. Optional Contact */}
+              {/* 3. Dynamic Hospital Selector */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#6E7772]">
+                    3. Select Receiving Hospital
+                  </span>
+                  <span className="text-[11px] text-[#6E7772]">Ranked by capability &amp; ETA</span>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {rankedHospitals.map((item, idx) => {
+                    const isSelected = item.hospital.id === activeHospital.hospital.id;
+                    return (
+                      <button
+                        key={item.hospital.id}
+                        type="button"
+                        onClick={() => setSelectedHospitalId(item.hospital.id)}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
+                          isSelected
+                            ? 'border-[#133C2E] bg-[#EAF2EE] ring-2 ring-[#133C2E]/20'
+                            : 'border-[#E4DFD5] bg-[#FAF8F4] hover:bg-[#F3EFE6]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Building2 className="h-3.5 w-3.5 shrink-0 text-[#133C2E]" />
+                            <span className="truncate text-xs font-bold text-[#1A1D1B]">
+                              {item.hospital.name}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-[#4B544F]">
+                            {idx === 0 && item.capable ? 'Best Match • ' : ''}
+                            {item.distanceKm} km • {item.matchReason}
+                          </p>
+                        </div>
+                        <span
+                          className={`tabular-nums shrink-0 rounded-lg px-2 py-1 text-xs font-extrabold ${
+                            isSelected
+                              ? 'bg-[#133C2E] text-white'
+                              : 'bg-white text-[#133C2E]'
+                          }`}
+                        >
+                          {item.etaMinutes}m
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4. Optional Contact */}
               <div className="relative">
                 <Phone className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#6E7772]" />
                 <input
@@ -272,22 +412,6 @@ export function App() {
                 />
               </div>
 
-              {/* Live Match Preview */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#D4DFD9] bg-[#EAF2EE]/70 px-3.5 py-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Building2 className="h-4 w-4 shrink-0 text-[#133C2E]" />
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-[#133C2E]">
-                      {livePreview.hospital.name}
-                    </p>
-                    <p className="truncate text-[11px] text-[#4B544F]">{livePreview.matchReason}</p>
-                  </div>
-                </div>
-                <span className="tabular-nums shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-[#133C2E]">
-                  {livePreview.etaMinutes}m
-                </span>
-              </div>
-
               {/* Primary Action */}
               <button
                 type="submit"
@@ -295,7 +419,9 @@ export function App() {
                 className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#C83228] px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#A8251C] disabled:opacity-60"
               >
                 <ArrowRight className="h-5 w-5" />
-                {submitting ? 'Sending...' : 'Send Emergency Alert'}
+                {submitting
+                  ? 'Sending...'
+                  : `Alert ${activeHospital.hospital.code} (${activeHospital.etaMinutes}m ETA)`}
               </button>
             </div>
           </form>

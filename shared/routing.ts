@@ -1,74 +1,108 @@
 import { DEMO_HOSPITALS, INCIDENT_TYPES } from './data';
 import type { Hospital, Incident, IncidentTypeId, Severity } from './types';
 
-export function previewMatch(
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+export interface RankedHospital {
+  hospital: Hospital;
+  distanceKm: number;
+  etaMinutes: number;
+  capable: boolean;
+  missingCapabilities: string[];
+  matchReason: string;
+  score: number;
+}
+
+export function rankHospitals(
   typeId: IncidentTypeId,
-  location: string,
+  lat: number,
+  lng: number,
   hospitals: Hospital[] = DEMO_HOSPITALS
-) {
+): RankedHospital[] {
   const typeMeta = INCIDENT_TYPES.find((t) => t.id === typeId) ?? INCIDENT_TYPES[0];
   const required = typeMeta.requiredCapabilities;
 
-  const scored = hospitals
-    .map((h) => {
-      const matched = required.filter((cap) => h.capabilities.includes(cap));
-      const missing = required.length - matched.length;
-      const readinessScore = h.readiness === 'Ready' ? 30 : h.readiness === 'Busy' ? 12 : 0;
-      const bayScore = h.availableBays > 0 ? 15 : -25;
-      const score = matched.length * 40 - missing * 60 + readinessScore + bayScore - h.baseEtaMin;
-      return { hospital: h, score };
-    })
-    .sort((a, b) => b.score - a.score);
+  const ranked = hospitals.map((h) => {
+    const distanceKm = Math.round(haversineKm(lat, lng, h.lat, h.lng) * 10) / 10;
+    // Highway ambulance speed ~48 km/h + 3 min dispatch/traffic buffer
+    const etaMinutes = Math.max(4, Math.round((distanceKm / 48) * 60 + 3));
 
-  const best = scored[0].hospital;
-  const etaOffset = (location.trim().length % 4) - 1;
-  const etaMinutes = Math.max(5, best.baseEtaMin + etaOffset);
+    const matched = required.filter((cap) => h.capabilities.includes(cap));
+    const missingCapabilities = required.filter((cap) => !h.capabilities.includes(cap));
+    const capable = missingCapabilities.length === 0;
 
-  const bypassed = hospitals.find(
-    (h) =>
-      h.id !== best.id &&
-      h.baseEtaMin < best.baseEtaMin &&
-      required.some((cap) => !h.capabilities.includes(cap))
-  );
+    const readinessScore = h.readiness === 'Ready' ? 30 : h.readiness === 'Busy' ? 12 : 0;
+    const bayScore = h.availableBays > 0 ? 15 : -25;
+    const score =
+      matched.length * 45 - missingCapabilities.length * 70 + readinessScore + bayScore - etaMinutes;
 
-  const matchReason = bypassed
-    ? `${required.slice(0, 2).join(' + ')} ready (bypassed ${bypassed.baseEtaMin}m ${bypassed.code})`
-    : `${required.slice(0, 2).join(' + ')} ready (${best.availableBays} bays open)`;
+    const matchReason = capable
+      ? `${required.slice(0, 2).join(' + ')} ready (${h.availableBays} bays open)`
+      : `Missing ${missingCapabilities[0]}`;
 
-  return {
-    hospital: best,
-    etaMinutes,
-    matchReason,
-    prepChecklist: typeMeta.prepChecklist,
-    typeLabel: typeMeta.label,
-  };
+    return {
+      hospital: h,
+      distanceKm,
+      etaMinutes,
+      capable,
+      missingCapabilities,
+      matchReason,
+      score,
+    };
+  });
+
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked;
 }
 
 export function buildIncident(params: {
   typeId: IncidentTypeId;
   severity: Severity;
   location: string;
+  lat: number;
+  lng: number;
+  selectedHospitalId?: string;
   landmark?: string;
   reporterContact?: string;
 }): Incident {
+  const typeMeta = INCIDENT_TYPES.find((t) => t.id === params.typeId) ?? INCIDENT_TYPES[0];
+  const ranked = rankHospitals(params.typeId, params.lat, params.lng);
+  const chosen =
+    (params.selectedHospitalId &&
+      ranked.find((r) => r.hospital.id === params.selectedHospitalId)) ||
+    ranked[0];
+
   const id = `INC-${Math.floor(410 + Math.random() * 580)}`;
-  const match = previewMatch(params.typeId, params.location);
 
   return {
     id,
     typeId: params.typeId,
-    typeLabel: match.typeLabel,
+    typeLabel: typeMeta.label,
     severity: params.severity,
     location: params.location.trim(),
+    lat: params.lat,
+    lng: params.lng,
     landmark: params.landmark?.trim() || undefined,
     reporterContact: params.reporterContact?.trim() || undefined,
     status: 'Matched',
-    hospitalId: match.hospital.id,
-    hospitalCode: match.hospital.code,
-    hospitalName: match.hospital.name,
-    etaMinutes: match.etaMinutes,
-    matchReason: match.matchReason,
-    prepChecklist: match.prepChecklist,
+    hospitalId: chosen.hospital.id,
+    hospitalCode: chosen.hospital.code,
+    hospitalName: chosen.hospital.name,
+    etaMinutes: chosen.etaMinutes,
+    matchReason: `${chosen.distanceKm} km • ${chosen.matchReason}`,
+    prepChecklist: typeMeta.prepChecklist,
     createdAt: 'Just now',
     createdAtMs: Date.now(),
   };

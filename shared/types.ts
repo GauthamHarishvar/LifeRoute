@@ -35,6 +35,8 @@ export interface Hospital {
   name: string;
   corridor: string;
   level: string;
+  lat: number;
+  lng: number;
   baseEtaMin: number;
   capabilities: Capability[];
   readiness: ReadinessStatus;
@@ -49,6 +51,8 @@ export interface Incident {
   typeLabel: string;
   severity: Severity;
   location: string;
+  lat?: number;
+  lng?: number;
   landmark?: string;
   reporterContact?: string;
   status: IncidentStatus;
