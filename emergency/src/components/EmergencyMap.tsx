@@ -105,12 +105,13 @@ export function EmergencyMap({
     }
 
     rankedHospitals.forEach((item) => {
-      const { hospital, etaMinutes, capable } = item;
-      const isSelected = hospital.id === selectedHospitalId;
+      const { hospital, etaMinutes, capable, isFull } = item;
+      const isSelected = hospital.id === selectedHospitalId && !isFull;
 
-      const bg = isSelected ? '#133C2E' : '#FFFFFF';
-      const color = isSelected ? '#FFFFFF' : '#133C2E';
-      const border = isSelected ? '#133C2E' : capable ? '#133C2E' : '#D4CFC4';
+      const bg = isFull ? '#F3EFE6' : isSelected ? '#133C2E' : '#FFFFFF';
+      const color = isFull ? '#6E7772' : isSelected ? '#FFFFFF' : '#133C2E';
+      const border = isFull ? '#D4CFC4' : isSelected ? '#133C2E' : capable ? '#133C2E' : '#D4CFC4';
+      const badgeLabel = isFull ? 'FULL' : `${etaMinutes}m`;
 
       const hospIcon = L.divIcon({
         className: 'liferoute-hosp-pin',
@@ -121,13 +122,14 @@ export function EmergencyMap({
             border-radius:9999px;padding:4px 9px;
             font-family:Inter,sans-serif;font-size:11px;font-weight:700;
             white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.18);
+            opacity:${isFull ? '0.75' : '1'};
             transform:translate(-50%,-50%);
           ">
             <span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:9999px;background:${
-              isSelected ? 'rgba(255,255,255,0.2)' : '#EAF2EE'
-            };color:${isSelected ? '#FFFFFF' : '#133C2E'};font-size:10px;font-weight:800;">H</span>
+              isFull ? '#E4DFD5' : isSelected ? 'rgba(255,255,255,0.2)' : '#EAF2EE'
+            };color:${isFull ? '#6E7772' : isSelected ? '#FFFFFF' : '#133C2E'};font-size:10px;font-weight:800;">H</span>
             <span>${hospital.code}</span>
-            <span style="opacity:0.85;">${etaMinutes}m</span>
+            <span style="opacity:0.85;">${badgeLabel}</span>
           </div>
         `,
         iconSize: [0, 0],
@@ -135,12 +137,14 @@ export function EmergencyMap({
 
       const marker = L.marker([hospital.lat, hospital.lng], {
         icon: hospIcon,
-        zIndexOffset: isSelected ? 900 : 500,
+        zIndexOffset: isSelected ? 900 : isFull ? 200 : 500,
       }).addTo(layer);
 
-      marker.on('click', () => {
-        onSelectHospital(hospital.id);
-      });
+      if (!isFull) {
+        marker.on('click', () => {
+          onSelectHospital(hospital.id);
+        });
+      }
 
       if (isSelected) {
         routeLineRef.current = L.polyline(

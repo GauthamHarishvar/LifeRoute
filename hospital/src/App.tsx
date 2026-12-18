@@ -17,9 +17,10 @@ import {
 } from 'lucide-react';
 import { DEMO_HOSPITALS } from '../../shared/data';
 import {
-  fetchIncidents,
+  fetchSyncState,
   isRealtimeConfigured,
-  subscribeToIncidents,
+  subscribeToSyncState,
+  updateHospitalBays,
   updateIncidentStatus,
 } from '../../shared/realtimeStore';
 import type { Hospital, Incident, IncidentStatus, Severity } from '../../shared/types';
@@ -52,8 +53,14 @@ export function App() {
   );
 
   useEffect(() => {
-    fetchIncidents().then(setIncidents);
-    const unsub = subscribeToIncidents(setIncidents);
+    fetchSyncState().then((state) => {
+      setIncidents(state.incidents);
+      setHospitals(state.hospitals);
+    });
+    const unsub = subscribeToSyncState((state) => {
+      setIncidents(state.incidents);
+      setHospitals(state.hospitals);
+    });
     return unsub;
   }, []);
 
@@ -94,22 +101,18 @@ export function App() {
     }
   };
 
-  const handleAdjustBays = (delta: number) => {
+  const handleAdjustBays = async (delta: number) => {
     if (!currentHospital) return;
-    setHospitals((prev) =>
-      prev.map((h) => {
-        if (h.id !== currentHospital.id) return h;
-        const nextBays = Math.max(0, Math.min(h.totalBays, h.availableBays + delta));
-        const nextReadiness =
-          nextBays === 0 ? 'Limited' : nextBays === 1 ? 'Busy' : 'Ready';
-        return { ...h, availableBays: nextBays, readiness: nextReadiness };
-      })
-    );
+    const nextBays = Math.max(0, Math.min(currentHospital.totalBays, currentHospital.availableBays + delta));
+    const next = await updateHospitalBays(currentHospital.id, nextBays, { incidents, hospitals });
+    setIncidents(next.incidents);
+    setHospitals(next.hospitals);
   };
 
   const handleStatusChange = async (id: string, nextStatus: IncidentStatus) => {
-    const updated = await updateIncidentStatus(id, nextStatus, incidents);
-    setIncidents(updated);
+    const next = await updateIncidentStatus(id, nextStatus, { incidents, hospitals });
+    setIncidents(next.incidents);
+    setHospitals(next.hospitals);
   };
 
   if (!currentHospital) {
@@ -599,9 +602,9 @@ export function App() {
                           {h.code} • {h.level}
                         </p>
                       </div>
-                      <span className="tabular-nums shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#133C2E]">
-                        {h.availableBays} bays
-                      </span>
+                    <span className="tabular-nums shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#133C2E]">
+                      {h.availableBays === 0 ? 'Full' : `${h.availableBays} bays`}
+                    </span>
                     </div>
                   ))}
               </div>

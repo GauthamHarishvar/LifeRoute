@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -10,14 +11,20 @@ import {
   Phone,
   RotateCcw,
 } from 'lucide-react';
-import { INCIDENT_TYPES, QUICK_LOCATIONS, type QuickLocationPreset } from '../../shared/data';
 import {
+  DEMO_HOSPITALS,
+  INCIDENT_TYPES,
+  QUICK_LOCATIONS,
+  type QuickLocationPreset,
+} from '../../shared/data';
+import {
+  fetchSyncState,
   isRealtimeConfigured,
   publishIncident,
-  subscribeToIncidents,
+  subscribeToSyncState,
 } from '../../shared/realtimeStore';
 import { buildIncident, rankHospitals } from '../../shared/routing';
-import type { Incident, IncidentTypeId, Severity } from '../../shared/types';
+import type { Hospital, Incident, IncidentTypeId, Severity } from '../../shared/types';
 import { EmergencyMap } from './components/EmergencyMap';
 
 async function reverseGeocode(lat: number, lng: number): Promise<string> {
@@ -41,6 +48,7 @@ async function reverseGeocode(lat: number, lng: number): Promise<string> {
 }
 
 export function App() {
+  const [hospitals, setHospitals] = useState<Hospital[]>(DEMO_HOSPITALS);
   const [typeId, setTypeId] = useState<IncidentTypeId>('head_trauma');
   const [severity, setSeverity] = useState<Severity>('Critical');
   const [location, setLocation] = useState<string>(QUICK_LOCATIONS[0].label);
@@ -56,36 +64,46 @@ export function App() {
   const [submitting, setSubmitting] = useState(false);
   const [sentIncident, setSentIncident] = useState<Incident | null>(null);
 
-  // Keep sentIncident status synced in real time when Hospital acknowledges it
+  // Sync live hospital bays + sentIncident status in real time
   useEffect(() => {
-    if (!sentIncident) return;
-    const unsub = subscribeToIncidents((all) => {
-      const updated = all.find((i) => i.id === sentIncident.id);
-      if (updated) {
-        setSentIncident(updated);
-      }
+    fetchSyncState().then((state) => {
+      setHospitals(state.hospitals);
+    });
+    const unsub = subscribeToSyncState((state) => {
+      setHospitals(state.hospitals);
+      setSentIncident((prev) => {
+        if (!prev) return null;
+        return state.incidents.find((i) => i.id === prev.id) ?? prev;
+      });
     });
     return unsub;
-  }, [sentIncident?.id]);
+  }, []);
 
-  // Dynamically rank all hospitals from current pin coordinates + injury type
+  // Dynamically rank all hospitals from current pin coordinates + injury type + live bays
   const rankedHospitals = useMemo(
-    () => rankHospitals(typeId, coords.lat, coords.lng),
-    [typeId, coords.lat, coords.lng]
+    () => rankHospitals(typeId, coords.lat, coords.lng, hospitals),
+    [typeId, coords.lat, coords.lng, hospitals]
   );
 
-  // Auto-pick #1 recommended hospital unless user manually tapped a different one
+  const allFull = useMemo(
+    () => rankedHospitals.every((r) => r.isFull),
+    [rankedHospitals]
+  );
+
+  // Auto-pick #1 open hospital unless user manually tapped another open one
   const activeHospital = useMemo(() => {
     if (selectedHospitalId) {
-      const found = rankedHospitals.find((r) => r.hospital.id === selectedHospitalId);
+      const found = rankedHospitals.find(
+        (r) => r.hospital.id === selectedHospitalId && !r.isFull
+      );
       if (found) return found;
     }
-    return rankedHospitals[0];
+    return rankedHospitals.find((r) => !r.isFull) ?? rankedHospitals[0];
   }, [rankedHospitals, selectedHospitalId]);
 
   const handleSelectType = (id: IncidentTypeId) => {
     setTypeId(id);
-    setSelectedHospitalId(null); // Re-evaluate best hospital for new injury type
+    setSelectedHospitalId(null);
     const meta = INCIDENT_TYPES.find((t) => t.id === id);
     if (meta) setSeverity(meta.defaultSeverity);
   };
@@ -136,6 +154,10 @@ export function App() {
       setError('Enter or pick a location on the map.');
       return;
     }
+    if (allFull) {
+      setError('All corridor hospitals are currently at full capacity.');
+      return;
+    }
     setError('');
     setSubmitting(true);
     const inc = buildIncident({
@@ -144,11 +166,14 @@ export function App() {
       location,
       lat: coords.lat,
       lng: coords.lng,
+      hospitals,
       selectedHospitalId: activeHospital.hospital.id,
       reporterContact: contact,
     });
-    await publishIncident(inc);
+    const nextState = await publishIncident(inc);
+    setHospitals(nextState.hospitals);
     setSentIncident(inc);
+    setSelectedHospitalId(null);
     setSubmitting(false);
   };
 
@@ -356,21 +381,31 @@ export function App() {
                   <span className="text-xs font-bold uppercase tracking-wider text-[#6E7772]">
                     3. Select Receiving Hospital
                   </span>
-                  <span className="text-[11px] text-[#6E7772]">Ranked by capability &amp; ETA</span>
+                  <span className="text-[11px] text-[#6E7772]">Live bays &amp; ETA</span>
                 </div>
+
+                {allFull && (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#F2C9C5] bg-[#FDF0EE] px-3.5 py-2.5 text-xs font-semibold text-[#C83228]">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    All corridor hospitals are full. Call 108/112 dispatch for overflow.
+                  </div>
+                )}
 
                 <div className="grid gap-2 sm:grid-cols-2">
                   {rankedHospitals.map((item, idx) => {
-                    const isSelected = item.hospital.id === activeHospital.hospital.id;
+                    const isSelected = !item.isFull && item.hospital.id === activeHospital.hospital.id;
                     return (
                       <button
                         key={item.hospital.id}
                         type="button"
+                        disabled={item.isFull}
                         onClick={() => setSelectedHospitalId(item.hospital.id)}
                         className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
-                          isSelected
-                            ? 'border-[#133C2E] bg-[#EAF2EE] ring-2 ring-[#133C2E]/20'
-                            : 'border-[#E4DFD5] bg-[#FAF8F4] hover:bg-[#F3EFE6]'
+                          item.isFull
+                            ? 'cursor-not-allowed border-[#E4DFD5] bg-[#F3EFE6]/70 opacity-60'
+                            : isSelected
+                              ? 'border-[#133C2E] bg-[#EAF2EE] ring-2 ring-[#133C2E]/20'
+                              : 'border-[#E4DFD5] bg-[#FAF8F4] hover:bg-[#F3EFE6]'
                         }`}
                       >
                         <div className="min-w-0">
@@ -381,18 +416,20 @@ export function App() {
                             </span>
                           </div>
                           <p className="mt-0.5 truncate text-[11px] text-[#4B544F]">
-                            {idx === 0 && item.capable ? 'Best Match • ' : ''}
+                            {idx === 0 && item.capable && !item.isFull ? 'Best Match • ' : ''}
                             {item.distanceKm} km • {item.matchReason}
                           </p>
                         </div>
                         <span
                           className={`tabular-nums shrink-0 rounded-lg px-2 py-1 text-xs font-extrabold ${
-                            isSelected
-                              ? 'bg-[#133C2E] text-white'
-                              : 'bg-white text-[#133C2E]'
+                            item.isFull
+                              ? 'bg-[#FDF0EE] text-[#C83228]'
+                              : isSelected
+                                ? 'bg-[#133C2E] text-white'
+                                : 'bg-white text-[#133C2E]'
                           }`}
                         >
-                          {item.etaMinutes}m
+                          {item.isFull ? 'Full' : `${item.etaMinutes}m`}
                         </span>
                       </button>
                     );
@@ -415,13 +452,15 @@ export function App() {
               {/* Primary Action */}
               <button
                 type="submit"
-                disabled={submitting}
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#C83228] px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#A8251C] disabled:opacity-60"
+                disabled={submitting || allFull}
+                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#C83228] px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#A8251C] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ArrowRight className="h-5 w-5" />
                 {submitting
                   ? 'Sending...'
-                  : `Alert ${activeHospital.hospital.code} (${activeHospital.etaMinutes}m ETA)`}
+                  : allFull
+                    ? 'No Open Trauma Bays'
+                    : `Alert ${activeHospital.hospital.code} (${activeHospital.etaMinutes}m ETA)`}
               </button>
             </div>
           </form>

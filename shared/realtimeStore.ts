@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { INITIAL_DEMO_INCIDENTS } from './data';
-import type { Incident, IncidentStatus } from './types';
+import { DEMO_HOSPITALS, INITIAL_DEMO_INCIDENTS } from './data';
+import { computeReadiness } from './routing';
+import type { Hospital, Incident, IncidentStatus } from './types';
 
-const STORAGE_KEY = 'liferoute_incidents_v3';
+const STORAGE_KEY = 'liferoute_state_v4';
 const CHANNEL_NAME = 'liferoute_realtime_sync';
 const LOCAL_SYNC_URL = 'http://localhost:4000';
 
@@ -12,6 +13,11 @@ export let isRealtimeConfigured = false;
 export function initRealtimeClient(client: SupabaseClient | null) {
   supabase = client;
   isRealtimeConfigured = Boolean(client);
+}
+
+export interface SyncState {
+  incidents: Incident[];
+  hospitals: Hospital[];
 }
 
 interface DbIncidentRow {
@@ -27,30 +33,41 @@ function isLocalhost(): boolean {
   );
 }
 
-function readLocalIncidents(): Incident[] {
+function readLocalState(): SyncState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Incident[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      const parsed = JSON.parse(raw) as SyncState;
+      if (parsed && Array.isArray(parsed.incidents) && Array.isArray(parsed.hospitals)) {
         return parsed;
       }
     }
   } catch {
     // ignore
   }
-  return INITIAL_DEMO_INCIDENTS;
+  return { incidents: INITIAL_DEMO_INCIDENTS, hospitals: DEMO_HOSPITALS };
 }
 
-function writeLocalIncidents(incidents: Incident[]) {
+function writeLocalState(state: SyncState) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(incidents));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // ignore
   }
 }
 
-export async function fetchIncidents(): Promise<Incident[]> {
+function broadcastLocal(state: SyncState) {
+  writeLocalState(state);
+  try {
+    const bc = new BroadcastChannel(CHANNEL_NAME);
+    bc.postMessage({ type: 'SYNC_STATE', state });
+    bc.close();
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchSyncState(): Promise<SyncState> {
   if (supabase) {
     const { data, error } = await supabase
       .from('incidents')
@@ -59,6 +76,10 @@ export async function fetchIncidents(): Promise<Incident[]> {
       .limit(50);
 
     if (!error && data) {
+      const incidents =
+        data.length === 0
+          ? INITIAL_DEMO_INCIDENTS
+          : (data as DbIncidentRow[]).map((row) => row.payload);
       if (data.length === 0) {
         await supabase.from('incidents').upsert(
           INITIAL_DEMO_INCIDENTS.map((inc) => ({
@@ -67,36 +88,35 @@ export async function fetchIncidents(): Promise<Incident[]> {
             created_at_ms: inc.createdAtMs,
           }))
         );
-        return INITIAL_DEMO_INCIDENTS;
       }
-      return (data as DbIncidentRow[]).map((row) => row.payload);
+      const local = readLocalState();
+      return { incidents, hospitals: local.hospitals };
     }
   }
 
   if (isLocalhost()) {
     try {
-      const res = await fetch(`${LOCAL_SYNC_URL}/incidents`);
+      const res = await fetch(`${LOCAL_SYNC_URL}/state`);
       if (res.ok) {
-        const list = (await res.json()) as Incident[];
-        writeLocalIncidents(list);
-        return list;
+        const state = (await res.json()) as SyncState;
+        writeLocalState(state);
+        return state;
       }
     } catch {
-      // Fallback to localStorage if sync server isn't running
+      // Fallback to localStorage
     }
   }
 
-  return readLocalIncidents();
+  return readLocalState();
 }
 
-export async function publishIncident(incident: Incident): Promise<void> {
+export async function publishIncident(incident: Incident): Promise<SyncState> {
   if (supabase) {
     await supabase.from('incidents').upsert({
       id: incident.id,
       payload: incident,
       created_at_ms: incident.createdAtMs,
     });
-    return;
   }
 
   if (isLocalhost()) {
@@ -106,37 +126,43 @@ export async function publishIncident(incident: Incident): Promise<void> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(incident),
       });
-      if (res.ok) return;
+      if (res.ok) {
+        const state = (await res.json()) as SyncState;
+        writeLocalState(state);
+        return state;
+      }
     } catch {
       // Fallback below
     }
   }
 
-  const next = [incident, ...readLocalIncidents().filter((i) => i.id !== incident.id)];
-  writeLocalIncidents(next);
-  try {
-    const bc = new BroadcastChannel(CHANNEL_NAME);
-    bc.postMessage({ type: 'SYNC', incidents: next });
-    bc.close();
-  } catch {
-    // ignore
-  }
+  const prev = readLocalState();
+  const nextHospitals = prev.hospitals.map((h) => {
+    if (h.id !== incident.hospitalId) return h;
+    const nextBays = Math.max(0, h.availableBays - 1);
+    return { ...h, availableBays: nextBays, readiness: computeReadiness(nextBays) };
+  });
+  const next: SyncState = {
+    incidents: [incident, ...prev.incidents.filter((i) => i.id !== incident.id)],
+    hospitals: nextHospitals,
+  };
+  broadcastLocal(next);
+  return next;
 }
 
 export async function updateIncidentStatus(
   incidentId: string,
   status: IncidentStatus,
-  currentList: Incident[]
-): Promise<Incident[]> {
-  const updated = currentList.map((inc) => (inc.id === incidentId ? { ...inc, status } : inc));
-  const target = updated.find((i) => i.id === incidentId);
+  currentState: SyncState
+): Promise<SyncState> {
+  const prevInc = currentState.incidents.find((i) => i.id === incidentId);
+  const updatedIncidents = currentState.incidents.map((inc) =>
+    inc.id === incidentId ? { ...inc, status } : inc
+  );
+  const target = updatedIncidents.find((i) => i.id === incidentId);
 
   if (supabase && target) {
-    await supabase
-      .from('incidents')
-      .update({ payload: target })
-      .eq('id', incidentId);
-    return updated;
+    await supabase.from('incidents').update({ payload: target }).eq('id', incidentId);
   }
 
   if (isLocalhost()) {
@@ -146,24 +172,64 @@ export async function updateIncidentStatus(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      if (res.ok) return updated;
+      if (res.ok) {
+        const state = (await res.json()) as SyncState;
+        writeLocalState(state);
+        return state;
+      }
     } catch {
       // Fallback below
     }
   }
 
-  writeLocalIncidents(updated);
-  try {
-    const bc = new BroadcastChannel(CHANNEL_NAME);
-    bc.postMessage({ type: 'SYNC', incidents: updated });
-    bc.close();
-  } catch {
-    // ignore
+  let updatedHospitals = currentState.hospitals;
+  if (prevInc && prevInc.status !== 'Arrived' && status === 'Arrived') {
+    updatedHospitals = currentState.hospitals.map((h) => {
+      if (h.id !== prevInc.hospitalId) return h;
+      const nextBays = Math.min(h.totalBays, h.availableBays + 1);
+      return { ...h, availableBays: nextBays, readiness: computeReadiness(nextBays) };
+    });
   }
-  return updated;
+
+  const next: SyncState = { incidents: updatedIncidents, hospitals: updatedHospitals };
+  broadcastLocal(next);
+  return next;
 }
 
-export async function resetDemoIncidents(): Promise<Incident[]> {
+export async function updateHospitalBays(
+  hospitalId: string,
+  availableBays: number,
+  currentState: SyncState
+): Promise<SyncState> {
+  if (isLocalhost()) {
+    try {
+      const res = await fetch(`${LOCAL_SYNC_URL}/hospitals/${encodeURIComponent(hospitalId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ availableBays }),
+      });
+      if (res.ok) {
+        const state = (await res.json()) as SyncState;
+        writeLocalState(state);
+        return state;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const updatedHospitals = currentState.hospitals.map((h) => {
+    if (h.id !== hospitalId) return h;
+    const clamped = Math.max(0, Math.min(h.totalBays, availableBays));
+    return { ...h, availableBays: clamped, readiness: computeReadiness(clamped) };
+  });
+
+  const next: SyncState = { ...currentState, hospitals: updatedHospitals };
+  broadcastLocal(next);
+  return next;
+}
+
+export async function resetDemoIncidents(): Promise<SyncState> {
   if (supabase) {
     await supabase.from('incidents').delete().neq('id', '');
     await supabase.from('incidents').upsert(
@@ -173,30 +239,27 @@ export async function resetDemoIncidents(): Promise<Incident[]> {
         created_at_ms: inc.createdAtMs,
       }))
     );
-    return INITIAL_DEMO_INCIDENTS;
   }
 
   if (isLocalhost()) {
     try {
       const res = await fetch(`${LOCAL_SYNC_URL}/reset`, { method: 'POST' });
-      if (res.ok) return (await res.json()) as Incident[];
+      if (res.ok) {
+        const state = (await res.json()) as SyncState;
+        writeLocalState(state);
+        return state;
+      }
     } catch {
       // Fallback below
     }
   }
 
-  writeLocalIncidents(INITIAL_DEMO_INCIDENTS);
-  try {
-    const bc = new BroadcastChannel(CHANNEL_NAME);
-    bc.postMessage({ type: 'SYNC', incidents: INITIAL_DEMO_INCIDENTS });
-    bc.close();
-  } catch {
-    // ignore
-  }
-  return INITIAL_DEMO_INCIDENTS;
+  const next: SyncState = { incidents: INITIAL_DEMO_INCIDENTS, hospitals: DEMO_HOSPITALS };
+  broadcastLocal(next);
+  return next;
 }
 
-export function subscribeToIncidents(onUpdate: (incidents: Incident[]) => void): () => void {
+export function subscribeToSyncState(onUpdate: (state: SyncState) => void): () => void {
   if (supabase) {
     const channel = supabase
       .channel('incidents-realtime')
@@ -204,7 +267,7 @@ export function subscribeToIncidents(onUpdate: (incidents: Incident[]) => void):
         'postgres_changes',
         { event: '*', schema: 'public', table: 'incidents' },
         async () => {
-          const fresh = await fetchIncidents();
+          const fresh = await fetchSyncState();
           onUpdate(fresh);
         }
       )
@@ -221,9 +284,9 @@ export function subscribeToIncidents(onUpdate: (incidents: Incident[]) => void):
       es = new EventSource(`${LOCAL_SYNC_URL}/events`);
       es.onmessage = (event) => {
         try {
-          const parsed = JSON.parse(event.data) as Incident[];
-          if (Array.isArray(parsed)) {
-            writeLocalIncidents(parsed);
+          const parsed = JSON.parse(event.data) as SyncState;
+          if (parsed && Array.isArray(parsed.incidents) && Array.isArray(parsed.hospitals)) {
+            writeLocalState(parsed);
             onUpdate(parsed);
           }
         } catch {
@@ -237,7 +300,7 @@ export function subscribeToIncidents(onUpdate: (incidents: Incident[]) => void):
 
   const handleStorage = (e: StorageEvent) => {
     if (e.key === STORAGE_KEY) {
-      onUpdate(readLocalIncidents());
+      onUpdate(readLocalState());
     }
   };
   window.addEventListener('storage', handleStorage);
@@ -246,8 +309,8 @@ export function subscribeToIncidents(onUpdate: (incidents: Incident[]) => void):
   try {
     bc = new BroadcastChannel(CHANNEL_NAME);
     bc.onmessage = (e) => {
-      if (e.data?.type === 'SYNC' && Array.isArray(e.data.incidents)) {
-        onUpdate(e.data.incidents);
+      if (e.data?.type === 'SYNC_STATE' && e.data.state) {
+        onUpdate(e.data.state as SyncState);
       }
     };
   } catch {

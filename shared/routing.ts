@@ -20,9 +20,16 @@ export interface RankedHospital {
   distanceKm: number;
   etaMinutes: number;
   capable: boolean;
+  isFull: boolean;
   missingCapabilities: string[];
   matchReason: string;
   score: number;
+}
+
+export function computeReadiness(availableBays: number): Hospital['readiness'] {
+  if (availableBays <= 0) return 'Full';
+  if (availableBays === 1) return 'Busy';
+  return 'Ready';
 }
 
 export function rankHospitals(
@@ -36,27 +43,33 @@ export function rankHospitals(
 
   const ranked = hospitals.map((h) => {
     const distanceKm = Math.round(haversineKm(lat, lng, h.lat, h.lng) * 10) / 10;
-    // Highway ambulance speed ~48 km/h + 3 min dispatch/traffic buffer
     const etaMinutes = Math.max(4, Math.round((distanceKm / 48) * 60 + 3));
 
     const matched = required.filter((cap) => h.capabilities.includes(cap));
     const missingCapabilities = required.filter((cap) => !h.capabilities.includes(cap));
     const capable = missingCapabilities.length === 0;
+    const isFull = h.availableBays <= 0;
 
     const readinessScore = h.readiness === 'Ready' ? 30 : h.readiness === 'Busy' ? 12 : 0;
-    const bayScore = h.availableBays > 0 ? 15 : -25;
+    const bayScore = isFull ? -1000 : h.availableBays * 6 + 15;
     const score =
       matched.length * 45 - missingCapabilities.length * 70 + readinessScore + bayScore - etaMinutes;
 
-    const matchReason = capable
-      ? `${required.slice(0, 2).join(' + ')} ready (${h.availableBays} bays open)`
-      : `Missing ${missingCapabilities[0]}`;
+    let matchReason: string;
+    if (isFull) {
+      matchReason = 'Full (0 bays left) — rerouting';
+    } else if (!capable) {
+      matchReason = `Missing ${missingCapabilities[0]}`;
+    } else {
+      matchReason = `${required.slice(0, 2).join(' + ')} ready (${h.availableBays} bays open)`;
+    }
 
     return {
       hospital: h,
       distanceKm,
       etaMinutes,
       capable,
+      isFull,
       missingCapabilities,
       matchReason,
       score,
@@ -73,15 +86,17 @@ export function buildIncident(params: {
   location: string;
   lat: number;
   lng: number;
+  hospitals?: Hospital[];
   selectedHospitalId?: string;
   landmark?: string;
   reporterContact?: string;
 }): Incident {
   const typeMeta = INCIDENT_TYPES.find((t) => t.id === params.typeId) ?? INCIDENT_TYPES[0];
-  const ranked = rankHospitals(params.typeId, params.lat, params.lng);
+  const ranked = rankHospitals(params.typeId, params.lat, params.lng, params.hospitals);
   const chosen =
     (params.selectedHospitalId &&
-      ranked.find((r) => r.hospital.id === params.selectedHospitalId)) ||
+      ranked.find((r) => r.hospital.id === params.selectedHospitalId && !r.isFull)) ||
+    ranked.find((r) => !r.isFull) ||
     ranked[0];
 
   const id = `INC-${Math.floor(410 + Math.random() * 580)}`;

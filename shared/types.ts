@@ -9,7 +9,7 @@ export type Severity = 'Critical' | 'Urgent' | 'Moderate';
 
 export type IncidentStatus = 'Matched' | 'Acknowledged' | 'En Route' | 'Arrived';
 
-export type ReadinessStatus = 'Ready' | 'Busy' | 'Limited';
+export type ReadinessStatus = 'Ready' | 'Busy' | 'Limited' | 'Full';
 
 export type Capability =
   | 'CT Scan'
