@@ -23,7 +23,6 @@ export type Capability =
 export interface IncidentTypeOption {
   id: IncidentTypeId;
   label: string;
-  shortCode: string;
   defaultSeverity: Severity;
   requiredCapabilities: Capability[];
   prepChecklist: string[];
@@ -52,14 +51,12 @@ export interface Incident {
   location: string;
   landmark?: string;
   reporterContact?: string;
-  channel: 'Web' | 'SMS';
   status: IncidentStatus;
   hospitalId: string;
   hospitalCode: string;
   hospitalName: string;
   etaMinutes: number;
   matchReason: string;
-  compactSms: string;
   prepChecklist: string[];
   createdAt: string;
   createdAtMs: number;

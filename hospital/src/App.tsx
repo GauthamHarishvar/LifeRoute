@@ -9,7 +9,6 @@ import {
   Lock,
   LogOut,
   MapPin,
-  MessageSquare,
   Minus,
   Plus,
   ShieldCheck,
@@ -482,12 +481,6 @@ export function App() {
                           </span>
                           <SeverityPill severity={inc.severity} />
                           <StatusPill status={inc.status} />
-                          {inc.channel === 'SMS' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#18201C] px-2.5 py-0.5 text-[10px] font-bold text-[#6EE7B7]">
-                              <MessageSquare className="h-3 w-3" />
-                              SMS Alert
-                            </span>
-                          )}
                         </div>
 
                         <div className="flex items-center gap-1.5 rounded-xl bg-[#EAF2EE] px-3 py-1.5 text-xs font-extrabold text-[#133C2E]">
@@ -512,12 +505,6 @@ export function App() {
                           {inc.location}
                         </p>
                       </div>
-
-                      {inc.channel === 'SMS' && (
-                        <div className="rounded-xl bg-[#18201C] px-3.5 py-2.5 font-mono-code text-[11px] text-[#E6F2EC] break-all">
-                          {inc.compactSms}
-                        </div>
-                      )}
 
                       <div className="flex flex-wrap gap-1.5">
                         {inc.prepChecklist.map((item) => (

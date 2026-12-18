@@ -2,17 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowRight,
-  Check,
+  Building2,
   CheckCircle2,
-  Copy,
   MapPin,
-  MessageSquare,
   Navigation,
   Phone,
   RotateCcw,
-  Send,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import { INCIDENT_TYPES, QUICK_LOCATIONS } from '../../shared/data';
 import {
@@ -20,11 +15,10 @@ import {
   publishIncident,
   subscribeToIncidents,
 } from '../../shared/realtimeStore';
-import { buildIncident, previewMatchAndSms } from '../../shared/routing';
+import { buildIncident, previewMatch } from '../../shared/routing';
 import type { Incident, IncidentTypeId, Severity } from '../../shared/types';
 
 export function App() {
-  const [mode, setMode] = useState<'Web' | 'SMS'>('Web');
   const [typeId, setTypeId] = useState<IncidentTypeId>('head_trauma');
   const [severity, setSeverity] = useState<Severity>('Critical');
   const [location, setLocation] = useState<string>(QUICK_LOCATIONS[0]);
@@ -32,7 +26,6 @@ export function App() {
   const [error, setError] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [sentIncident, setSentIncident] = useState<Incident | null>(null);
-  const [copied, setCopied] = useState(false);
 
   // Keep sentIncident status synced in real time when Hospital acknowledges it
   useEffect(() => {
@@ -47,8 +40,8 @@ export function App() {
   }, [sentIncident?.id]);
 
   const livePreview = useMemo(
-    () => previewMatchAndSms(typeId, severity, location || 'NH-48-KM42', 'INC-NEW'),
-    [typeId, severity, location]
+    () => previewMatch(typeId, location || 'NH-48 Km 42'),
+    [typeId, location]
   );
 
   const handleSelectType = (id: IncidentTypeId) => {
@@ -75,22 +68,10 @@ export function App() {
       severity,
       location,
       reporterContact: contact,
-      channel: mode,
     });
     await publishIncident(inc);
     setSentIncident(inc);
     setSubmitting(false);
-    setCopied(false);
-  };
-
-  const handleCopySms = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
   };
 
   return (
@@ -125,7 +106,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl space-y-4 px-4 pt-5">
+      <main className="mx-auto max-w-xl px-4 pt-5">
         {sentIncident ? (
           /* Confirmation View */
           <div className="space-y-4 rounded-2xl border border-[#E4DFD5] bg-white p-5 shadow-xs">
@@ -151,30 +132,6 @@ export function App() {
                   {sentIncident.etaMinutes}m
                 </span>
               </div>
-            </div>
-
-            {/* SMS Sent Card */}
-            <div className="space-y-2 rounded-xl border border-[#2C3530] bg-[#18201C] p-4 text-white">
-              <div className="flex items-center justify-between text-xs text-[#A3B8AE]">
-                <span className="flex items-center gap-1.5 font-semibold">
-                  <MessageSquare className="h-3.5 w-3.5 text-[#6EE7B7]" />
-                  {sentIncident.channel === 'SMS' ? 'Offline SMS Sent' : 'SMS Backup Ready'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopySms(sentIncident.compactSms)}
-                  className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-white hover:bg-white/20"
-                >
-                  {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <p className="font-mono-code text-xs leading-relaxed text-[#E6F2EC] break-all">
-                {sentIncident.compactSms}
-              </p>
-              <p className="text-[11px] text-[#8FA89C]">
-                {sentIncident.compactSms.length} / 160 chars • Sent to Hospital
-              </p>
             </div>
 
             {/* Prep Checklist */}
@@ -205,36 +162,8 @@ export function App() {
             </button>
           </div>
         ) : (
-          /* Fast 1-Screen Emergency Form + SMS Mode */
+          /* Fast 1-Screen Emergency Form */
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            {/* Mode Switcher: Web vs No-Internet SMS */}
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#E4DFD5] bg-white p-1.5">
-              <button
-                type="button"
-                onClick={() => setMode('Web')}
-                className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-xs font-bold transition-colors sm:text-sm ${
-                  mode === 'Web'
-                    ? 'bg-[#133C2E] text-white'
-                    : 'text-[#4B544F] hover:bg-[#FAF8F4]'
-                }`}
-              >
-                <Wifi className="h-4 w-4" />
-                Web Report
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('SMS')}
-                className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-xs font-bold transition-colors sm:text-sm ${
-                  mode === 'SMS'
-                    ? 'bg-[#133C2E] text-white'
-                    : 'text-[#4B544F] hover:bg-[#FAF8F4]'
-                }`}
-              >
-                <WifiOff className="h-4 w-4" />
-                No Internet? SMS
-              </button>
-            </div>
-
             <div className="space-y-5 rounded-2xl border border-[#E4DFD5] bg-white p-4 shadow-xs sm:p-6">
               {/* 1. Injury Type */}
               <div className="space-y-2.5">
@@ -343,28 +272,20 @@ export function App() {
                 />
               </div>
 
-              {/* Live SMS Feature Spotlight */}
-              <div className="rounded-xl border border-[#2C3530] bg-[#18201C] p-3.5 text-white">
-                <div className="flex items-center justify-between text-[11px] text-[#A3B8AE]">
-                  <span className="flex items-center gap-1.5 font-semibold">
-                    <MessageSquare className="h-3.5 w-3.5 text-[#6EE7B7]" />
-                    {mode === 'SMS' ? 'Offline SMS Payload' : 'Auto SMS Fallback'}
-                  </span>
-                  <span className="tabular-nums font-mono-code">
-                    {livePreview.compactSms.length}/160 chars
-                  </span>
+              {/* Live Match Preview */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#D4DFD9] bg-[#EAF2EE]/70 px-3.5 py-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Building2 className="h-4 w-4 shrink-0 text-[#133C2E]" />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-[#133C2E]">
+                      {livePreview.hospital.name}
+                    </p>
+                    <p className="truncate text-[11px] text-[#4B544F]">{livePreview.matchReason}</p>
+                  </div>
                 </div>
-                <p className="mt-2 font-mono-code text-xs text-[#E6F2EC] break-all">
-                  {livePreview.compactSms}
-                </p>
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 text-[11px] text-[#A3B8AE]">
-                  <span>
-                    Match: <strong className="text-white">{livePreview.hospital.name}</strong>
-                  </span>
-                  <span className="tabular-nums font-bold text-[#6EE7B7]">
-                    ETA {livePreview.etaMinutes} min
-                  </span>
-                </div>
+                <span className="tabular-nums shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-[#133C2E]">
+                  {livePreview.etaMinutes}m
+                </span>
               </div>
 
               {/* Primary Action */}
@@ -373,12 +294,8 @@ export function App() {
                 disabled={submitting}
                 className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#C83228] px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#A8251C] disabled:opacity-60"
               >
-                {mode === 'SMS' ? <Send className="h-4 w-4" /> : <ArrowRight className="h-5 w-5" />}
-                {submitting
-                  ? 'Sending...'
-                  : mode === 'SMS'
-                    ? 'Send Offline SMS Alert'
-                    : 'Send Emergency Alert'}
+                <ArrowRight className="h-5 w-5" />
+                {submitting ? 'Sending...' : 'Send Emergency Alert'}
               </button>
             </div>
           </form>

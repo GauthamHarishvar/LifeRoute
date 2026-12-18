@@ -1,21 +1,9 @@
 import { DEMO_HOSPITALS, INCIDENT_TYPES } from './data';
 import type { Hospital, Incident, IncidentTypeId, Severity } from './types';
 
-function sanitizeToken(text: string, maxLen = 12): string {
-  return (
-    text
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, maxLen) || 'HWY-LOC'
-  );
-}
-
-export function previewMatchAndSms(
+export function previewMatch(
   typeId: IncidentTypeId,
-  severity: Severity,
   location: string,
-  incidentId = 'INC-NEW',
   hospitals: Hospital[] = DEMO_HOSPITALS
 ) {
   const typeMeta = INCIDENT_TYPES.find((t) => t.id === typeId) ?? INCIDENT_TYPES[0];
@@ -47,15 +35,10 @@ export function previewMatchAndSms(
     ? `${required.slice(0, 2).join(' + ')} ready (bypassed ${bypassed.baseEtaMin}m ${bypassed.code})`
     : `${required.slice(0, 2).join(' + ')} ready (${best.availableBays} bays open)`;
 
-  const sevCode = severity === 'Critical' ? 'CRIT' : severity === 'Urgent' ? 'URG' : 'MOD';
-  const locCode = sanitizeToken(location, 12);
-  const compactSms = `LR1|${incidentId}|${sevCode}|${typeMeta.shortCode}|${locCode}|${best.code}|${etaMinutes}M`;
-
   return {
     hospital: best,
     etaMinutes,
     matchReason,
-    compactSms,
     prepChecklist: typeMeta.prepChecklist,
     typeLabel: typeMeta.label,
   };
@@ -67,10 +50,9 @@ export function buildIncident(params: {
   location: string;
   landmark?: string;
   reporterContact?: string;
-  channel: 'Web' | 'SMS';
 }): Incident {
   const id = `INC-${Math.floor(410 + Math.random() * 580)}`;
-  const match = previewMatchAndSms(params.typeId, params.severity, params.location, id);
+  const match = previewMatch(params.typeId, params.location);
 
   return {
     id,
@@ -80,14 +62,12 @@ export function buildIncident(params: {
     location: params.location.trim(),
     landmark: params.landmark?.trim() || undefined,
     reporterContact: params.reporterContact?.trim() || undefined,
-    channel: params.channel,
     status: 'Matched',
     hospitalId: match.hospital.id,
     hospitalCode: match.hospital.code,
     hospitalName: match.hospital.name,
     etaMinutes: match.etaMinutes,
     matchReason: match.matchReason,
-    compactSms: match.compactSms,
     prepChecklist: match.prepChecklist,
     createdAt: 'Just now',
     createdAtMs: Date.now(),
