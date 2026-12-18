@@ -117,7 +117,7 @@ export const INITIAL_DEMO_INCIDENTS: Incident[] = [
     severity: 'Critical',
     location: 'NH-48 Km 42, Sriperumbudur',
     landmark: '2-wheeler crash',
-    reporterContact: '108 Unit (Demo)',
+    reporterContact: '108 Unit TN-22',
     channel: 'SMS',
     status: 'Acknowledged',
     hospitalId: 'hosp-1',

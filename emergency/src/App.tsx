@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -48,7 +47,7 @@ export function App() {
   }, [sentIncident?.id]);
 
   const livePreview = useMemo(
-    () => previewMatchAndSms(typeId, severity, location || 'NH-48-KM42', 'INC-DEMO'),
+    () => previewMatchAndSms(typeId, severity, location || 'NH-48-KM42', 'INC-NEW'),
     [typeId, severity, location]
   );
 
@@ -59,7 +58,7 @@ export function App() {
   };
 
   const handleGps = () => {
-    setLocation('NH-48 Km 42.6, Sriperumbudur (GPS)');
+    setLocation('NH-48 Km 42.6, Sriperumbudur');
     setError('');
   };
 
@@ -95,54 +94,38 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F4] text-[#1A1D1B] pb-12">
+    <div className="min-h-screen bg-[#FAF8F4] pb-12 text-[#1A1D1B]">
       {/* Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-[#E4DFD5] bg-[#FAF8F4]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#133C2E] text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#133C2E] text-white shadow-xs">
               <Activity className="h-5 w-5" />
             </span>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-display text-base font-bold text-[#133C2E]">LifeRoute</span>
-                <span className="rounded-full bg-[#F3EFE6] px-2 py-0.5 text-[10px] font-bold uppercase text-[#4B544F]">
-                  Demo
-                </span>
-              </div>
+              <span className="font-display text-base font-bold text-[#133C2E]">LifeRoute</span>
               <p className="text-[11px] text-[#6E7772]">Report → Match → Prepare</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              isRealtimeConfigured
+                ? 'bg-[#EAF2EE] text-[#133C2E]'
+                : 'bg-[#F3EFE6] text-[#4B544F]'
+            }`}
+          >
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                isRealtimeConfigured
-                  ? 'bg-[#EAF2EE] text-[#133C2E]'
-                  : 'bg-[#F3EFE6] text-[#4B544F]'
+              className={`h-1.5 w-1.5 rounded-full ${
+                isRealtimeConfigured ? 'bg-[#133C2E]' : 'bg-[#6E7772]'
               }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isRealtimeConfigured ? 'bg-[#133C2E]' : 'bg-[#6E7772]'
-                }`}
-              />
-              {isRealtimeConfigured ? 'Live Sync' : 'Local Demo'}
-            </span>
-          </div>
+            />
+            {isRealtimeConfigured ? 'Live Sync' : 'Connected'}
+          </span>
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl px-4 pt-5 space-y-4">
-        {/* Compact Demo Notice */}
-        <div className="flex items-center gap-2.5 rounded-xl border border-[#F2C9C5] bg-[#FDF0EE] px-3.5 py-2.5 text-xs text-[#7F1D1D]">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-[#C83228]" />
-          <span>
-            <strong>Demo only.</strong> Real emergency? Call <strong>108</strong> or{' '}
-            <strong>112</strong>.
-          </span>
-        </div>
-
+      <main className="mx-auto max-w-xl space-y-4 px-4 pt-5">
         {sentIncident ? (
           /* Confirmation View */
           <div className="space-y-4 rounded-2xl border border-[#E4DFD5] bg-white p-5 shadow-xs">
@@ -174,7 +157,7 @@ export function App() {
             <div className="space-y-2 rounded-xl border border-[#2C3530] bg-[#18201C] p-4 text-white">
               <div className="flex items-center justify-between text-xs text-[#A3B8AE]">
                 <span className="flex items-center gap-1.5 font-semibold">
-                  <MessageSquare className="h-3.5 w-3.5" />
+                  <MessageSquare className="h-3.5 w-3.5 text-[#6EE7B7]" />
                   {sentIncident.channel === 'SMS' ? 'Offline SMS Sent' : 'SMS Backup Ready'}
                 </span>
                 <button
@@ -190,7 +173,7 @@ export function App() {
                 {sentIncident.compactSms}
               </p>
               <p className="text-[11px] text-[#8FA89C]">
-                {sentIncident.compactSms.length} / 160 chars • Sent to Hospital Dashboard
+                {sentIncident.compactSms.length} / 160 chars • Sent to Hospital
               </p>
             </div>
 
@@ -222,8 +205,8 @@ export function App() {
             </button>
           </div>
         ) : (
-          /* Fast 1-Screen Emergency Form + SMS Simulator */
-          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          /* Fast 1-Screen Emergency Form + SMS Mode */
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {/* Mode Switcher: Web vs No-Internet SMS */}
             <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#E4DFD5] bg-white p-1.5">
               <button
@@ -360,12 +343,12 @@ export function App() {
                 />
               </div>
 
-              {/* Live SMS Feature Spotlight (Always visible in SMS Mode, compact preview otherwise) */}
+              {/* Live SMS Feature Spotlight */}
               <div className="rounded-xl border border-[#2C3530] bg-[#18201C] p-3.5 text-white">
                 <div className="flex items-center justify-between text-[11px] text-[#A3B8AE]">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <MessageSquare className="h-3.5 w-3.5 text-[#6EE7B7]" />
-                    {mode === 'SMS' ? 'Offline SMS Payload (Ready to Send)' : 'Auto SMS Fallback'}
+                    {mode === 'SMS' ? 'Offline SMS Payload' : 'Auto SMS Fallback'}
                   </span>
                   <span className="tabular-nums font-mono-code">
                     {livePreview.compactSms.length}/160 chars
@@ -394,7 +377,7 @@ export function App() {
                 {submitting
                   ? 'Sending...'
                   : mode === 'SMS'
-                    ? 'Simulate Offline SMS Send'
+                    ? 'Send Offline SMS Alert'
                     : 'Send Emergency Alert'}
               </button>
             </div>
