@@ -155,7 +155,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-[#FAF8F4] pb-12 text-[#1A1D1B]">
       {/* Minimal Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E4DFD5] bg-[#FAF8F4]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-[1100] border-b border-[#E4DFD5] bg-[#FAF8F4]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#133C2E] text-white shadow-xs">

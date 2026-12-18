@@ -245,7 +245,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-[#FAF8F4] pb-14 text-[#1A1D1B]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#E4DFD5] bg-white/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-[1100] border-b border-[#E4DFD5] bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#133C2E] text-white">
