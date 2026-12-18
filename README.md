@@ -1,32 +1,29 @@
-# React + TypeScript + Vite
+# LifeRoute — Dual-Site Emergency Response Demo
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Two separate, mobile-first web apps connected in real time:
+1. **`emergency/`** — Fast emergency reporting + interactive **SMS Fallback** simulator.
+2. **`hospital/`** — Hospital login + per-hospital trauma dashboard.
 
-Currently, two official plugins are available:
+## 1. Real-Time Sync Setup (Supabase Free Tier)
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
+3. Copy your **Project URL** (`VITE_SUPABASE_URL`) and **Anon Public Key** (`VITE_SUPABASE_ANON_KEY`) from **Project Settings → API**.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 2. Deploy 2 Separate Sites on Vercel (from 1 GitHub Repo)
+1. Push this repo to GitHub.
+2. In [vercel.com](https://vercel.com), click **Add New → Project** and import your repo:
+   - **Project 1 (Emergency Site):**
+     - **Root Directory:** `emergency`
+     - **Environment Variables:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+     - Deploy → gives you `https://liferoute-emergency.vercel.app`
+3. Click **Add New → Project** again and import the **same repo**:
+   - **Project 2 (Hospital Site):**
+     - **Root Directory:** `hospital`
+     - **Environment Variables:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+     - Deploy → gives you `https://liferoute-hospital.vercel.app`
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Demo Hospital Logins
+- `KMC-T1` (Kaveri Highway Trauma Centre) — Passcode: `1234`
+- `SRM-T2` (Sriperumbudur Medical Hub) — Passcode: `1234`
+- `GHC-T1` (Krishnagiri District Trauma) — Passcode: `1234`
+- `PHC-01` (Sunguvarchatram PHC) — Passcode: `1234`
