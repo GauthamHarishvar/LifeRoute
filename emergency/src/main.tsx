@@ -18,6 +18,14 @@ if (rawUrl && rawKey && /^https?:\/\//i.test(rawUrl)) {
   console.warn('Invalid VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY; using local fallback.');
 }
 
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // ignore SW registration failure
+    });
+  });
+}
+
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
 

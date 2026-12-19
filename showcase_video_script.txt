@@ -1,0 +1,90 @@
+================================================================================
+LIFEROUTE — HACKATHON SHOWCASE VIDEO SCRIPT (~90–110 SECONDS)
+================================================================================
+
+SETUP BEFORE RECORDING:
+- Open 2 browser windows side-by-side (or mobile + laptop):
+  * Left:  Emergency Portal (https://life-route-emergency.vercel.app)
+  * Right: Hospital Portal  (https://life-route-na9e.vercel.app)
+- On the Hospital Portal, sign in to CMCH (Coimbatore Medical College Hospital).
+- Make sure both sites show "Live Sync" in the top-right corner.
+
+--------------------------------------------------------------------------------
+[0:00 – 0:15] THE PROBLEM (Hook)
+--------------------------------------------------------------------------------
+VISUAL:
+Show both live Vercel sites side-by-side.
+
+SPEECH:
+"After a highway crash, taking a patient to the closest clinic often wastes
+golden-hour minutes—because if that clinic doesn't have a CT scan or
+neurosurgery, the patient gets stuck in a secondary transfer.
+
+We built LifeRoute: a capability-aware emergency routing system for determining the available 
+hospital bays for better and more efficient treatment
+
+Because for an emergency every second counts..
+
+--------------------------------------------------------------------------------
+[0:15 – 0:35] FAST EMERGENCY REPORTING + MAP & GPS
+--------------------------------------------------------------------------------
+VISUAL:
+On the Emergency site (left), tap "Head / Spine" (Critical).
+Click "Detect My GPS" or tap near Kinathukadavu on the interactive Leaflet map.
+Point out the 'H' hospital markers updating their ETAs dynamically.
+
+SPEECH:
+"Under pressure, nobody wants a long form. A bystander or responder opens the
+zero-install Emergency Portal, taps the injury type—say, Head or Spine—and
+either detects their GPS or drops a pin right on the highway map.
+
+Notice what happens on the map: LifeRoute calculates live distance and ETA to
+every hospital along the corridor, and automatically skips Kinathukadavu Govt.
+Hospital—even though it's closer—because a critical head injury needs CT Scan
+and Neurosurgery, routing directly to CMCH Coimbatore instead."
+
+--------------------------------------------------------------------------------
+[0:35 – 0:55] REAL-TIME SYNC & LIVE TRAUMA BAY CAPACITY
+--------------------------------------------------------------------------------
+VISUAL:
+Click "Send Emergency Alert" on the Emergency site.
+Immediately point to the Hospital Portal (right):
+- The new incident card pops up live at CMCH.
+- CMCH's "Trauma Bays Open" automatically drops by 1 (e.g. 4/8 -> 3/8).
+
+SPEECH:
+"The moment I hit Send, the alert syncs in real time via Supabase to the
+Hospital Portal. CMCH immediately sees the incoming case, the ETA, and the
+exact trauma-bay prep checklist—CT Scanner standby, Neurosurgeon alerted—and
+their open trauma bays automatically drop by one."
+
+--------------------------------------------------------------------------------
+[0:55 – 1:15] AUTOMATIC REROUTING WHEN FULL
+--------------------------------------------------------------------------------
+VISUAL:
+In the Hospital Portal (right), click the "-" button on CMCH's Trauma Bays
+until it reaches 0/8 ("Full").
+Show the Emergency site (left): CMCH's marker on the map turns to "FULL",
+its card is disabled, and LifeRoute automatically switches to the next capable
+hospital (e.g., Ganga Hospital or PSG).
+
+SPEECH:
+"What if a hospital runs out of beds? Watch what happens if CMCH drops to zero
+open trauma bays. Instantly, the Emergency Portal marks CMCH as Full and
+automatically reroutes new emergencies to the next capable trauma center—like
+Ganga Hospital or PSG—preventing blind arrivals."
+
+--------------------------------------------------------------------------------
+[1:15 – 1:30] HANDOVER & BAY RELEASE + CLOSING
+--------------------------------------------------------------------------------
+VISUAL:
+On the Hospital Portal, click "Acknowledge Case" (or "Mark Arrived") on the
+incident. Show the status updating live on the Emergency confirmation screen
+and the bay count freeing back up on arrival.
+
+SPEECH:
+"When the hospital acknowledges the case, the responder sees it live. And once
+the patient is marked Arrived, the trauma bay opens back up for the next case.
+
+Report, match, prepare—all in real time. That's LifeRoute. Thank you."
+================================================================================

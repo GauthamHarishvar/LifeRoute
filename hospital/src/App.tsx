@@ -9,6 +9,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageSquare,
   Minus,
   Plus,
   ShieldCheck,
@@ -484,6 +485,12 @@ export function App() {
                           </span>
                           <SeverityPill severity={inc.severity} />
                           <StatusPill status={inc.status} />
+                          {inc.source === 'SMS' && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#18201C] px-2.5 py-0.5 text-[10px] font-bold text-[#6EE7B7]">
+                              <MessageSquare className="h-3 w-3" />
+                              Received via SMS
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-1.5 rounded-xl bg-[#EAF2EE] px-3 py-1.5 text-xs font-extrabold text-[#133C2E]">

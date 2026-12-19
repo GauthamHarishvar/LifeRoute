@@ -80,7 +80,27 @@ export function rankHospitals(
   return ranked;
 }
 
+export function generateReportId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `LR-${code}`;
+}
+
+export function formatSmsReport(params: {
+  id: string;
+  typeLabel: string;
+  location: string;
+  hospitalCode: string;
+}): string {
+  const cleanLoc = params.location.trim().replace(/\s+/g, ' ').slice(0, 48);
+  return `LIFEROUTE ${params.id} | ${params.typeLabel.toUpperCase()} | ${cleanLoc} | ${params.hospitalCode}`;
+}
+
 export function buildIncident(params: {
+  id?: string;
   typeId: IncidentTypeId;
   severity: Severity;
   location: string;
@@ -90,6 +110,7 @@ export function buildIncident(params: {
   selectedHospitalId?: string;
   landmark?: string;
   reporterContact?: string;
+  source?: 'Web' | 'SMS';
 }): Incident {
   const typeMeta = INCIDENT_TYPES.find((t) => t.id === params.typeId) ?? INCIDENT_TYPES[0];
   const ranked = rankHospitals(params.typeId, params.lat, params.lng, params.hospitals);
@@ -99,7 +120,7 @@ export function buildIncident(params: {
     ranked.find((r) => !r.isFull) ||
     ranked[0];
 
-  const id = `INC-${Math.floor(410 + Math.random() * 580)}`;
+  const id = params.id ?? generateReportId();
 
   return {
     id,
@@ -111,6 +132,7 @@ export function buildIncident(params: {
     lng: params.lng,
     landmark: params.landmark?.trim() || undefined,
     reporterContact: params.reporterContact?.trim() || undefined,
+    source: params.source ?? 'Web',
     status: 'Matched',
     hospitalId: chosen.hospital.id,
     hospitalCode: chosen.hospital.code,

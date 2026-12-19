@@ -55,6 +55,7 @@ export interface Incident {
   lng?: number;
   landmark?: string;
   reporterContact?: string;
+  source?: 'Web' | 'SMS';
   status: IncidentStatus;
   hospitalId: string;
   hospitalCode: string;
