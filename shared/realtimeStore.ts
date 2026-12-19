@@ -26,6 +26,11 @@ interface DbIncidentRow {
   created_at_ms: number;
 }
 
+interface DbHospitalRow {
+  id: string;
+  payload: Hospital;
+}
+
 function isLocalhost(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -69,18 +74,18 @@ function broadcastLocal(state: SyncState) {
 
 export async function fetchSyncState(): Promise<SyncState> {
   if (supabase) {
-    const { data, error } = await supabase
-      .from('incidents')
-      .select('id, payload, created_at_ms')
-      .order('created_at_ms', { ascending: false })
-      .limit(50);
+    const [incRes, hospRes] = await Promise.all([
+      supabase
+        .from('incidents')
+        .select('id, payload, created_at_ms')
+        .order('created_at_ms', { ascending: false })
+        .limit(50),
+      supabase.from('hospitals').select('id, payload'),
+    ]);
 
-    if (!error && data) {
-      const incidents =
-        data.length === 0
-          ? INITIAL_DEMO_INCIDENTS
-          : (data as DbIncidentRow[]).map((row) => row.payload);
-      if (data.length === 0) {
+    let incidents = INITIAL_DEMO_INCIDENTS;
+    if (!incRes.error && incRes.data) {
+      if (incRes.data.length === 0) {
         await supabase.from('incidents').upsert(
           INITIAL_DEMO_INCIDENTS.map((inc) => ({
             id: inc.id,
@@ -88,10 +93,26 @@ export async function fetchSyncState(): Promise<SyncState> {
             created_at_ms: inc.createdAtMs,
           }))
         );
+      } else {
+        incidents = (incRes.data as DbIncidentRow[]).map((row) => row.payload);
       }
-      const local = readLocalState();
-      return { incidents, hospitals: local.hospitals };
     }
+
+    let hospitals = DEMO_HOSPITALS;
+    if (!hospRes.error && hospRes.data) {
+      if (hospRes.data.length === 0) {
+        await supabase.from('hospitals').upsert(
+          DEMO_HOSPITALS.map((h) => ({ id: h.id, payload: h }))
+        );
+      } else {
+        const map = new Map(
+          (hospRes.data as DbHospitalRow[]).map((row) => [row.id, row.payload])
+        );
+        hospitals = DEMO_HOSPITALS.map((base) => map.get(base.id) ?? base);
+      }
+    }
+
+    return { incidents, hospitals };
   }
 
   if (isLocalhost()) {
@@ -112,11 +133,29 @@ export async function fetchSyncState(): Promise<SyncState> {
 
 export async function publishIncident(incident: Incident): Promise<SyncState> {
   if (supabase) {
+    const current = await fetchSyncState();
+    const nextHospitals = current.hospitals.map((h) => {
+      if (h.id !== incident.hospitalId) return h;
+      const nextBays = Math.max(0, h.availableBays - 1);
+      return { ...h, availableBays: nextBays, readiness: computeReadiness(nextBays) };
+    });
+    const updatedHospital = nextHospitals.find((h) => h.id === incident.hospitalId);
+
     await supabase.from('incidents').upsert({
       id: incident.id,
       payload: incident,
       created_at_ms: incident.createdAtMs,
     });
+    if (updatedHospital) {
+      await supabase
+        .from('hospitals')
+        .upsert({ id: updatedHospital.id, payload: updatedHospital });
+    }
+
+    return {
+      incidents: [incident, ...current.incidents.filter((i) => i.id !== incident.id)],
+      hospitals: nextHospitals,
+    };
   }
 
   if (isLocalhost()) {
@@ -161,8 +200,26 @@ export async function updateIncidentStatus(
   );
   const target = updatedIncidents.find((i) => i.id === incidentId);
 
+  let updatedHospitals = currentState.hospitals;
+  if (prevInc && prevInc.status !== 'Arrived' && status === 'Arrived') {
+    updatedHospitals = currentState.hospitals.map((h) => {
+      if (h.id !== prevInc.hospitalId) return h;
+      const nextBays = Math.min(h.totalBays, h.availableBays + 1);
+      return { ...h, availableBays: nextBays, readiness: computeReadiness(nextBays) };
+    });
+  }
+
   if (supabase && target) {
     await supabase.from('incidents').update({ payload: target }).eq('id', incidentId);
+    if (prevInc && prevInc.status !== 'Arrived' && status === 'Arrived') {
+      const updatedHosp = updatedHospitals.find((h) => h.id === prevInc.hospitalId);
+      if (updatedHosp) {
+        await supabase
+          .from('hospitals')
+          .upsert({ id: updatedHosp.id, payload: updatedHosp });
+      }
+    }
+    return { incidents: updatedIncidents, hospitals: updatedHospitals };
   }
 
   if (isLocalhost()) {
@@ -182,15 +239,6 @@ export async function updateIncidentStatus(
     }
   }
 
-  let updatedHospitals = currentState.hospitals;
-  if (prevInc && prevInc.status !== 'Arrived' && status === 'Arrived') {
-    updatedHospitals = currentState.hospitals.map((h) => {
-      if (h.id !== prevInc.hospitalId) return h;
-      const nextBays = Math.min(h.totalBays, h.availableBays + 1);
-      return { ...h, availableBays: nextBays, readiness: computeReadiness(nextBays) };
-    });
-  }
-
   const next: SyncState = { incidents: updatedIncidents, hospitals: updatedHospitals };
   broadcastLocal(next);
   return next;
@@ -201,6 +249,20 @@ export async function updateHospitalBays(
   availableBays: number,
   currentState: SyncState
 ): Promise<SyncState> {
+  const updatedHospitals = currentState.hospitals.map((h) => {
+    if (h.id !== hospitalId) return h;
+    const clamped = Math.max(0, Math.min(h.totalBays, availableBays));
+    return { ...h, availableBays: clamped, readiness: computeReadiness(clamped) };
+  });
+
+  if (supabase) {
+    const target = updatedHospitals.find((h) => h.id === hospitalId);
+    if (target) {
+      await supabase.from('hospitals').upsert({ id: target.id, payload: target });
+    }
+    return { ...currentState, hospitals: updatedHospitals };
+  }
+
   if (isLocalhost()) {
     try {
       const res = await fetch(`${LOCAL_SYNC_URL}/hospitals/${encodeURIComponent(hospitalId)}`, {
@@ -218,12 +280,6 @@ export async function updateHospitalBays(
     }
   }
 
-  const updatedHospitals = currentState.hospitals.map((h) => {
-    if (h.id !== hospitalId) return h;
-    const clamped = Math.max(0, Math.min(h.totalBays, availableBays));
-    return { ...h, availableBays: clamped, readiness: computeReadiness(clamped) };
-  });
-
   const next: SyncState = { ...currentState, hospitals: updatedHospitals };
   broadcastLocal(next);
   return next;
@@ -231,14 +287,23 @@ export async function updateHospitalBays(
 
 export async function resetDemoIncidents(): Promise<SyncState> {
   if (supabase) {
-    await supabase.from('incidents').delete().neq('id', '');
-    await supabase.from('incidents').upsert(
-      INITIAL_DEMO_INCIDENTS.map((inc) => ({
-        id: inc.id,
-        payload: inc,
-        created_at_ms: inc.createdAtMs,
-      }))
-    );
+    await Promise.all([
+      supabase.from('incidents').delete().neq('id', ''),
+      supabase.from('hospitals').delete().neq('id', ''),
+    ]);
+    await Promise.all([
+      supabase.from('incidents').upsert(
+        INITIAL_DEMO_INCIDENTS.map((inc) => ({
+          id: inc.id,
+          payload: inc,
+          created_at_ms: inc.createdAtMs,
+        }))
+      ),
+      supabase.from('hospitals').upsert(
+        DEMO_HOSPITALS.map((h) => ({ id: h.id, payload: h }))
+      ),
+    ]);
+    return { incidents: INITIAL_DEMO_INCIDENTS, hospitals: DEMO_HOSPITALS };
   }
 
   if (isLocalhost()) {
@@ -262,10 +327,18 @@ export async function resetDemoIncidents(): Promise<SyncState> {
 export function subscribeToSyncState(onUpdate: (state: SyncState) => void): () => void {
   if (supabase) {
     const channel = supabase
-      .channel('incidents-realtime')
+      .channel('liferoute-realtime')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'incidents' },
+        async () => {
+          const fresh = await fetchSyncState();
+          onUpdate(fresh);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospitals' },
         async () => {
           const fresh = await fetchSyncState();
           onUpdate(fresh);
